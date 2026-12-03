@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f6fed">
+<title>Expense Tracker</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1a1d21;--muted:#6b7280;--line:#e5e7eb;--accent:#2f6fed;--good:#1f9d55;--bad:#d64545;--bar:#cfe0ff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111317;--card:#1b1e24;--text:#eceef2;--muted:#9aa1ad;--line:#2b2f37;--accent:#6c9bff;--good:#4cc38a;--bad:#ff7a7a;--bar:#2a3a5c}}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.4}
+main{max-width:560px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+.muted{color:var(--muted);font-size:.85rem}
+.row{display:flex;gap:8px;margin-bottom:8px;align-items:center}
+input,select,button{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;min-width:0}
+input,select{flex:1;width:100%}
+button.primary{background:var(--accent);color:#fff;border:0;width:100%;font-weight:600}
+button.del{background:none;border:0;color:var(--bad);padding:4px 8px}
+.nav{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px}
+.nav button{width:42px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats div div{font-weight:700;font-size:1.1rem}
+.prog{height:10px;background:var(--bar);border-radius:6px;overflow:hidden;margin:12px 0 4px}
+.prog i{display:block;height:100%;background:var(--accent)}
+.item{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.amt{font-weight:600;white-space:nowrap}
+.cat{margin-bottom:8px}.cat .top{display:flex;justify-content:space-between;font-size:.9rem}
+.track{height:8px;background:var(--bar);border-radius:6px;overflow:hidden;margin-top:4px}
+.fill{height:100%;background:var(--accent)}
+.chart{display:flex;align-items:flex-end;gap:10px;height:140px;margin-top:8px}
+.col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.pair{display:flex;align-items:flex-end;gap:3px;height:110px;width:100%;justify-content:center}
+.pair i{display:block;width:40%;border-radius:4px 4px 0 0;min-height:2px}
+.b1{background:var(--bar)}.b2{background:var(--accent)}
+.lbl{font-size:.72rem;color:var(--muted);margin-top:4px}
+a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius:10px;padding:10px;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<div class="card" id="setup" style="display:none">
+  <strong>Connect to your GitHub data</strong>
+  <div class="muted" style="margin:6px 0 10px">Saved only on this phone. The token needs access to your expense-bot repo only.</div>
+  <div class="row"><input id="cuser" placeholder="GitHub username" autocapitalize="none"></div>
+  <div class="row"><input id="crepo" placeholder="Repo name" value="expense-bot" autocapitalize="none"></div>
+  <div class="row"><input id="ctoken" type="password" placeholder="GitHub token" autocapitalize="none"></div>
+  <button class="primary" id="csave">Connect</button>
+</div>
+
+<div id="app" style="display:none">
+<div class="nav"><button id="prev" aria-label="Previous month">‹</button><b id="mname"></b><button id="sync" aria-label="Refresh">↻</button><button id="next" aria-label="Next month">›</button></div>
+<div class="muted" id="status" style="margin:-4px 0 10px;text-align:center"></div>
+
+<div class="card">
+  <div class="stats">
+    <div><span class="muted">Budget</span><div id="sb"></div></div>
+    <div><span class="muted">Spent</span><div id="ss"></div></div>
+    <div><span class="muted">Left in hand</span><div id="sl"></div></div>
+  </div>
+  <div class="prog"><i id="pbar" style="width:0%"></i></div>
+  <div class="muted" id="pnote"></div>
+  <div class="row" style="margin-top:10px"><input id="budget" type="number" inputmode="decimal" placeholder="Set monthly amount in hand (₹)"><button id="setb">Set</button></div>
+  <div class="muted">A new amount applies to this month and all later months.</div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <input id="amount" type="number" inputmode="decimal" placeholder="Amount (₹)" min="0">
+    <select id="category"></select>
+  </div>
+  <div class="row" id="customrow" style="display:none"><input id="custom" placeholder="Type your own name (e.g. Gym)"></div>
+  <div class="row"><input id="note" placeholder="Note (optional)"><input id="date" type="date"></div>
+  <button class="primary" id="add">Add expense</button>
+  <button id="cancel" style="display:none;width:100%;margin-top:8px">Cancel edit</button>
+</div>
+
+<div class="card"><strong>By category</strong><div id="cats" style="margin-top:10px"></div></div>
+<div class="card"><strong>Last 6 months</strong><div class="muted"><span style="color:var(--bar)">■</span> Budget &nbsp;<span style="color:var(--accent)">■</span> Spent</div><div class="chart" id="chart"></div></div>
+<div class="card"><strong>Transactions</strong><div id="list" style="margin-top:6px"></div></div>
+
+<div class="card">
+  <input id="wanum" type="tel" inputmode="numeric" placeholder="WhatsApp number with country code, e.g. 919876543210" style="width:100%;margin-bottom:8px">
+  <a class="wa" id="wa" target="_blank" rel="noopener">Send summary to WhatsApp</a>
+  <div class="muted" style="margin-top:10px"><a href="#" id="logout" style="color:var(--muted)">Disconnect this phone</a></div>
+</div>
+</div>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const DEFAULT_CATS=["Food","Transport","Bills","Rent","Shopping","Health","Entertainment"];
+let cfg=null,rows=[],budgets={},editRef=null,busy=false;
+try{cfg=JSON.parse(localStorage.getItem("cfg")||"null")}catch(e){}
+try{const c=JSON.parse(localStorage.getItem("cache")||"{}");rows=c.rows||[];budgets=c.budgets||{}}catch(e){}
+const nowD=new Date();
+const todayStr=new Date(nowD.getTime()-nowD.getTimezoneOffset()*60000).toISOString().slice(0,10);
+let ym=todayStr.slice(0,7);
+const fmt=n=>"₹"+Number(n).toLocaleString("en-IN",{maximumFractionDigits:0});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const shift=(m,n)=>{const [y,mo]=m.split("-").map(Number);const d=new Date(y,mo-1+n,1);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")};
+const mlabel=m=>{const [y,mo]=m.split("-").map(Number);return new Date(y,mo-1,1).toLocaleString("en-IN",{month:"long",year:"numeric"})};
+const bFor=m=>{const k=Object.keys(budgets).filter(x=>x<=m).sort();return k.length?Number(budgets[k[k.length-1]]):0};
+const spentIn=m=>rows.filter(i=>i.date.startsWith(m)).reduce((s,i)=>s+i.amount,0);
+const setStatus=t=>$("status").textContent=t;
+
+/* ---------- GitHub storage ---------- */
+const api=p=>`https://api.github.com/repos/${cfg.user}/${cfg.repo}/contents/${p}`;
+const hdr=()=>({Authorization:"Bearer "+cfg.token,Accept:"application/vnd.github+json"});
+const b64e=s=>btoa(unescape(encodeURIComponent(s)));
+const b64d=s=>decodeURIComponent(escape(atob(s.replace(/\s/g,""))));
+async function getFile(p){
+  const r=await fetch(api(p)+"?t="+Date.now(),{headers:hdr(),cache:"no-store"});
+  if(r.status===404)return{text:"",sha:null};
+  if(!r.ok)throw new Error("GitHub error "+r.status+(r.status===401?" (check token)":""));
+  const j=await r.json();return{text:b64d(j.content),sha:j.sha};
+}
+async function putFile(p,text,sha,msg){
+  const body={message:msg,content:b64e(text)};if(sha)body.sha=sha;
+  const r=await fetch(api(p),{method:"PUT",headers:Object.assign({"Content-Type":"application/json"},hdr()),body:JSON.stringify(body)});
+  if(r.status===409||r.status===422){const e=new Error("conflict");e.conflict=true;throw e}
+  if(!r.ok)throw new Error("GitHub error "+r.status+(r.status===403||r.status===404?" (token needs Contents: read and write)":""));
+}
+function parseCSV(t){
+  const out=[];let row=[],f="",q=false;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}
+    else if(c=='"')q=true;
+    else if(c==","){row.push(f);f=""}
+    else if(c=="\n"){row.push(f);out.push(row);row=[];f=""}
+    else if(c!="\r")f+=c}
+  if(f||row.length){row.push(f);out.push(row)}
+  return out;
+}
+const loadRows=t=>parseCSV(t).slice(1).filter(r=>r.length>=3&&r[0]).map(r=>({date:r[0],amount:parseFloat(r[1])||0,category:r[2],note:r[3]||""}));
+const qt=s=>/[",\n]/.test(s)?'"'+String(s).replace(/"/g,'""')+'"':String(s);
+const toCSV=rs=>"date,amount,category,note\n"+rs.map(r=>[r.date,r.amount,qt(r.category),qt(r.note)].join(",")).join("\n")+(rs.length?"\n":"");
+const same=(a,b)=>a.date===b.date&&a.amount===b.amount&&a.category===b.category&&a.note===b.note;
+const cache=()=>{try{localStorage.setItem("cache",JSON.stringify({rows,budgets}))}catch(e){}};
+
+async function loadAll(){
+  if(!cfg||busy)return;busy=true;setStatus("Syncing…");
+  try{
+    const [c,b]=await Promise.all([getFile("expenses.csv"),getFile("budgets.json")]);
+    rows=loadRows(c.text);
+    try{budgets=JSON.parse(b.text||"{}")}catch(e){budgets={}}
+    cache();setStatus("Synced ✓");render();
+  }catch(e){setStatus(e.message)}
+  busy=false;
+}
+async function mutate(fn,msg){
+  setStatus("Saving…");
+  for(let a=0;a<3;a++){
+    try{
+      const f=await getFile("expenses.csv");const rs=loadRows(f.text);
+      fn(rs);await putFile("expenses.csv",toCSV(rs),f.sha,msg);
+      rows=rs;cache();setStatus("Synced ✓");render();return true;
+    }catch(e){if(!e.conflict){setStatus(e.message);return false}}
+  }
+  setStatus("Could not save, try again");return false;
+}
+async function saveBudget(v){
+  setStatus("Saving…");
+  for(let a=0;a<3;a++){
+    try{
+      const f=await getFile("budgets.json");let b={};try{b=JSON.parse(f.text||"{}")}catch(e){}
+      b[ym]=v;await putFile("budgets.json",JSON.stringify(b,null,1)+"\n",f.sha,"budget");
+      budgets=b;cache();setStatus("Synced ✓");render();return;
+    }catch(e){if(!e.conflict){setStatus(e.message);return}}
+  }
+}
+
+/* ---------- UI ---------- */
+function fillCats(sel){
+  const extra=sel&&!DEFAULT_CATS.includes(sel)&&sel!=="Other"?[sel]:[];
+  $("category").innerHTML=DEFAULT_CATS.concat(extra,["Other"]).map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("")+'<option value="__new">Other (type your own)</option>';
+  if(sel)$("category").value=sel;
+  $("customrow").style.display="none";
+}
+function render(){
+  $("mname").textContent=mlabel(ym);
+  const cur=rows.map((r,i)=>Object.assign({i},r)).filter(r=>r.date.startsWith(ym)).sort((a,b)=>b.date.localeCompare(a.date)||b.i-a.i);
+  const sp=spentIn(ym),b=bFor(ym),left=b-sp;
+  $("sb").textContent=fmt(b);$("ss").textContent=fmt(sp);
+  $("sl").textContent=fmt(left);$("sl").style.color=b?(left<0?"var(--bad)":"var(--good)"):"";
+  const pct=b?Math.min(100,sp/b*100):0;$("pbar").style.width=pct+"%";
+  $("pnote").textContent=b?(left<0?"Over budget by "+fmt(-left):Math.round(pct)+"% of the amount used"):"Set your monthly amount to see what is left";
+  const by={};cur.forEach(i=>by[i.category]=(by[i.category]||0)+i.amount);
+  $("cats").innerHTML=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="cat"><div class="top"><span>${esc(c)}</span><span>${fmt(v)}</span></div><div class="track"><div class="fill" style="width:${(v/sp*100).toFixed(1)}%"></div></div></div>`).join("")||'<div class="muted">No data yet</div>';
+  const ms=[];for(let k=5;k>=0;k--)ms.push(shift(ym,-k));
+  const mx=Math.max(1,...ms.map(m=>Math.max(spentIn(m),bFor(m))));
+  $("chart").innerHTML=ms.map(m=>`<div class="col"><div class="pair"><i class="b1" style="height:${bFor(m)/mx*100}%"></i><i class="b2" style="height:${spentIn(m)/mx*100}%"></i></div><div class="lbl">${mlabel(m).slice(0,3)}</div></div>`).join("");
+  $("list").innerHTML=cur.map(i=>`<div class="item"><div><div>${esc(i.note||i.category)}</div><div class="muted">${i.date} · ${esc(i.category)}</div></div><div><span class="amt">${fmt(i.amount)}</span><button class="del" style="color:var(--accent)" data-edit="${i.i}" aria-label="Edit">✎</button><button class="del" data-del="${i.i}" aria-label="Delete">✕</button></div></div>`).join("")||'<div class="muted">Nothing logged for this month</div>';
+  const t=summaryText();
+  $("wa").href="https://wa.me/"+$("wanum").value.replace(/\D/g,"")+"?text="+encodeURIComponent(t||"No expenses yet");
+}
+function summaryText(){
+  const cur=rows.filter(i=>i.date.startsWith(ym));if(!cur.length)return "";
+  const sp=spentIn(ym),b=bFor(ym),by={};cur.forEach(i=>by[i.category]=(by[i.category]||0)+i.amount);
+  return "*Expenses "+mlabel(ym)+"*\nSpent: "+fmt(sp)+(b?"\nBudget: "+fmt(b)+"\nLeft in hand: "+fmt(b-sp):"")+"\n\n"+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>c+": "+fmt(v)).join("\n");
+}
+function resetForm(){editRef=null;$("amount").value="";$("note").value="";$("custom").value="";$("date").value=todayStr;$("add").textContent="Add expense";$("cancel").style.display="none";fillCats()}
+
+$("prev").onclick=()=>{ym=shift(ym,-1);render()};
+$("next").onclick=()=>{ym=shift(ym,1);render()};
+$("sync").onclick=loadAll;
+$("category").onchange=()=>{$("customrow").style.display=$("category").value==="__new"?"flex":"none"};
+$("setb").onclick=()=>{const v=parseFloat($("budget").value);if(!(v>=0))return;$("budget").value="";saveBudget(v)};
+$("add").onclick=async()=>{
+  const amount=parseFloat($("amount").value);if(!(amount>0)){$("amount").focus();return}
+  let cat=$("category").value;
+  if(cat==="__new"){const c=$("custom").value.trim();cat=c?c.charAt(0).toUpperCase()+c.slice(1):"Other"}
+  const rec={date:$("date").value,amount,category:cat,note:$("note").value.trim()};
+  const ref=editRef;
+  const ok=await mutate(rs=>{
+    if(ref){const i=rs.findIndex(r=>same(r,ref));if(i>=0)rs[i]=rec;else rs.push(rec)}else rs.push(rec);
+  },ref?"edit expense":"add expense");
+  if(ok){ym=rec.date.slice(0,7);resetForm();render()}
+};
+$("cancel").onclick=resetForm;
+$("list").onclick=async e=>{
+  const d=e.target.dataset||{};
+  if(d.edit!==undefined){const r=rows[Number(d.edit)];if(!r)return;editRef=Object.assign({},r);
+    $("amount").value=r.amount;$("note").value=r.note;$("date").value=r.date;fillCats(r.category);
+    $("add").textContent="Save changes";$("cancel").style.display="block";$("amount").scrollIntoView({behavior:"smooth",block:"center"})}
+  if(d.del!==undefined){const r=rows[Number(d.del)];if(!r||!confirm("Delete this expense?"))return;
+    mutate(rs=>{const i=rs.findIndex(x=>same(x,r));if(i>=0)rs.splice(i,1)},"delete expense")}
+};
+$("wanum").oninput=()=>{try{localStorage.setItem("wa",$("wanum").value)}catch(e){}render()};
+$("logout").onclick=e=>{e.preventDefault();if(confirm("Disconnect this phone? Your data stays in GitHub.")){localStorage.removeItem("cfg");localStorage.removeItem("cache");location.reload()}};
+$("csave").onclick=()=>{
+  const c={user:$("cuser").value.trim(),repo:$("crepo").value.trim(),token:$("ctoken").value.trim()};
+  if(!c.user||!c.repo||!c.token)return;
+  localStorage.setItem("cfg",JSON.stringify(c));location.reload();
+};
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadAll()});
+
+$("date").value=todayStr;
+try{$("wanum").value=localStorage.getItem("wa")||""}catch(e){}
+fillCats();
+if(cfg){$("app").style.display="block";render();loadAll()}else{$("setup").style.display="block"}
+</script>
+</body>
+    </html>
+                                                                                                                           

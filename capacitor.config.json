@@ -1,5 +1,9 @@
 {
   "appId": "com.lathith.expensetracker",
   "appName": "Expense Tracker",
-  "webDir": "www"
+  "webDir": "www",
+  "server": {
+    "url": "https://lathith11.github.io/expense-app/",
+    "androidScheme": "https"
+  }
 }

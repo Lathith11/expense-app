@@ -37,6 +37,8 @@ button.del{background:none;border:0;color:var(--bad);padding:4px 8px}
 .b1{background:var(--bar)}.b2{background:var(--accent)}
 .lbl{font-size:.72rem;color:var(--muted);margin-top:4px}
 a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius:10px;padding:10px;text-decoration:none;font-weight:600}
+.seg{gap:0}.seg button{flex:1;border-radius:0;font-weight:600}.seg button:first-child{border-radius:10px 0 0 10px}.seg button:last-child{border-radius:0 10px 10px 0}.seg button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.pos{color:var(--good)}
 </style>
 </head>
 <body>
@@ -62,11 +64,13 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
   </div>
   <div class="prog"><i id="pbar" style="width:0%"></i></div>
   <div class="muted" id="pnote"></div>
+  <div class="muted pos" id="incnote"></div>
   <div class="row" style="margin-top:10px"><input id="budget" type="number" inputmode="decimal" placeholder="Set monthly amount in hand (₹)"><button id="setb">Set</button></div>
   <div class="muted">A new amount applies to this month and all later months.</div>
 </div>
 
 <div class="card">
+  <div class="row seg"><button id="kexp" class="on">− Expense</button><button id="kinc">+ Income</button></div>
   <div class="row">
     <input id="amount" type="number" inputmode="decimal" placeholder="Amount (₹)" min="0">
     <select id="category"></select>
@@ -81,6 +85,22 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
 <div class="card"><strong>Last 6 months</strong><div class="muted"><span style="color:var(--bar)">■</span> Budget &nbsp;<span style="color:var(--accent)">■</span> Spent</div><div class="chart" id="chart"></div></div>
 <div class="card"><strong>Transactions</strong><div id="list" style="margin-top:6px"></div></div>
 
+<div class="card"><strong>Loans</strong>
+  <div class="muted" id="loansum"></div>
+  <div id="loanlist"></div>
+  <div class="row" style="margin-top:10px"><input id="lname" placeholder="Loan name"><input id="ltotal" type="number" inputmode="decimal" placeholder="Total (₹)"></div>
+  <div class="row"><input id="lpaid" type="number" inputmode="decimal" placeholder="Already paid (₹)"><input id="lemi" type="number" inputmode="decimal" placeholder="EMI (₹)"></div>
+  <button class="primary" id="addloan">Add loan</button>
+</div>
+
+<div class="card"><strong>Investments</strong>
+  <div class="muted" id="invsum"></div>
+  <div id="invlist"></div>
+  <div class="row" style="margin-top:10px"><input id="iname" placeholder="Investment name"></div>
+  <div class="row"><input id="iinv" type="number" inputmode="decimal" placeholder="Invested (₹)"><input id="icur" type="number" inputmode="decimal" placeholder="Current value (₹)"></div>
+  <button class="primary" id="addinv">Add investment</button>
+</div>
+
 <div class="card">
   <input id="wanum" type="tel" inputmode="numeric" placeholder="WhatsApp number with country code, e.g. 919876543210" style="width:100%;margin-bottom:8px">
   <a class="wa" id="wa" target="_blank" rel="noopener">Send summary to WhatsApp</a>
@@ -92,9 +112,10 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
 <script>
 const $=id=>document.getElementById(id);
 const DEFAULT_CATS=["Food","Transport","Bills","Rent","Shopping","Health","Entertainment"];
-let cfg=null,rows=[],budgets={},editRef=null,busy=false;
+const INCOME_CATS=["Salary","Interest","Refund","Gift"];
+let cfg=null,rows=[],budgets={},portfolio={loans:[],investments:[]},kind="exp",editRef=null,busy=false;
 try{cfg=JSON.parse(localStorage.getItem("cfg")||"null")}catch(e){}
-try{const c=JSON.parse(localStorage.getItem("cache")||"{}");rows=c.rows||[];budgets=c.budgets||{}}catch(e){}
+try{const c=JSON.parse(localStorage.getItem("cache")||"{}");rows=c.rows||[];budgets=c.budgets||{};if(c.portfolio)portfolio=c.portfolio}catch(e){}
 const nowD=new Date();
 const todayStr=new Date(nowD.getTime()-nowD.getTimezoneOffset()*60000).toISOString().slice(0,10);
 let ym=todayStr.slice(0,7);
@@ -103,7 +124,8 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 const shift=(m,n)=>{const [y,mo]=m.split("-").map(Number);const d=new Date(y,mo-1+n,1);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")};
 const mlabel=m=>{const [y,mo]=m.split("-").map(Number);return new Date(y,mo-1,1).toLocaleString("en-IN",{month:"long",year:"numeric"})};
 const bFor=m=>{const k=Object.keys(budgets).filter(x=>x<=m).sort();return k.length?Number(budgets[k[k.length-1]]):0};
-const spentIn=m=>rows.filter(i=>i.date.startsWith(m)).reduce((s,i)=>s+i.amount,0);
+const spentIn=m=>rows.filter(i=>i.date.startsWith(m)&&i.amount>0).reduce((s,i)=>s+i.amount,0);
+const incIn=m=>rows.filter(i=>i.date.startsWith(m)&&i.amount<0).reduce((s,i)=>s-i.amount,0);
 const setStatus=t=>$("status").textContent=t;
 
 /* ---------- GitHub storage ---------- */
@@ -138,15 +160,16 @@ const loadRows=t=>parseCSV(t).slice(1).filter(r=>r.length>=3&&r[0]).map(r=>({dat
 const qt=s=>/[",\n]/.test(s)?'"'+String(s).replace(/"/g,'""')+'"':String(s);
 const toCSV=rs=>"date,amount,category,note\n"+rs.map(r=>[r.date,r.amount,qt(r.category),qt(r.note)].join(",")).join("\n")+(rs.length?"\n":"");
 const same=(a,b)=>a.date===b.date&&a.amount===b.amount&&a.category===b.category&&a.note===b.note;
-const cache=()=>{try{localStorage.setItem("cache",JSON.stringify({rows,budgets}))}catch(e){}};
+const cache=()=>{try{localStorage.setItem("cache",JSON.stringify({rows,budgets,portfolio}))}catch(e){}};
 
 async function loadAll(){
   if(!cfg||busy)return;busy=true;setStatus("Syncing…");
   try{
-    const [c,b]=await Promise.all([getFile("expenses.csv"),getFile("budgets.json")]);
+    const [c,b,pf]=await Promise.all([getFile("expenses.csv"),getFile("budgets.json"),getFile("portfolio.json")]);
     rows=loadRows(c.text);
     try{budgets=JSON.parse(b.text||"{}")}catch(e){budgets={}}
-    cache();setStatus("Synced ✓");render();
+    try{portfolio=Object.assign({loans:[],investments:[]},JSON.parse(pf.text||"{}"))}catch(e){}
+    cache();setStatus("Synced ✓");render();renderPortfolio();
   }catch(e){setStatus(e.message)}
   busy=false;
 }
@@ -174,35 +197,85 @@ async function saveBudget(v){
 
 /* ---------- UI ---------- */
 function fillCats(sel){
-  const extra=sel&&!DEFAULT_CATS.includes(sel)&&sel!=="Other"?[sel]:[];
-  $("category").innerHTML=DEFAULT_CATS.concat(extra,["Other"]).map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("")+'<option value="__new">Other (type your own)</option>';
+  const base=kind==="inc"?INCOME_CATS:DEFAULT_CATS;const extra=sel&&!base.includes(sel)&&sel!=="Other"?[sel]:[];
+  $("category").innerHTML=base.concat(extra,["Other"]).map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join("")+'<option value="__new">Other (type your own)</option>';
   if(sel)$("category").value=sel;
   $("customrow").style.display="none";
 }
 function render(){
   $("mname").textContent=mlabel(ym);
   const cur=rows.map((r,i)=>Object.assign({i},r)).filter(r=>r.date.startsWith(ym)).sort((a,b)=>b.date.localeCompare(a.date)||b.i-a.i);
-  const sp=spentIn(ym),b=bFor(ym),left=b-sp;
+  const sp=spentIn(ym),inc=incIn(ym),b=bFor(ym),left=b+inc-sp;
   $("sb").textContent=fmt(b);$("ss").textContent=fmt(sp);
   $("sl").textContent=fmt(left);$("sl").style.color=b?(left<0?"var(--bad)":"var(--good)"):"";
-  const pct=b?Math.min(100,sp/b*100):0;$("pbar").style.width=pct+"%";
+  const pct=(b+inc)?Math.min(100,sp/(b+inc)*100):0;$("pbar").style.width=pct+"%";$("incnote").textContent=inc?"Income this month: +"+fmt(inc):"";
   $("pnote").textContent=b?(left<0?"Over budget by "+fmt(-left):Math.round(pct)+"% of the amount used"):"Set your monthly amount to see what is left";
-  const by={};cur.forEach(i=>by[i.category]=(by[i.category]||0)+i.amount);
+  const by={};cur.filter(i=>i.amount>0).forEach(i=>by[i.category]=(by[i.category]||0)+i.amount);
   $("cats").innerHTML=Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>`<div class="cat"><div class="top"><span>${esc(c)}</span><span>${fmt(v)}</span></div><div class="track"><div class="fill" style="width:${(v/sp*100).toFixed(1)}%"></div></div></div>`).join("")||'<div class="muted">No data yet</div>';
   const ms=[];for(let k=5;k>=0;k--)ms.push(shift(ym,-k));
   const mx=Math.max(1,...ms.map(m=>Math.max(spentIn(m),bFor(m))));
   $("chart").innerHTML=ms.map(m=>`<div class="col"><div class="pair"><i class="b1" style="height:${bFor(m)/mx*100}%"></i><i class="b2" style="height:${spentIn(m)/mx*100}%"></i></div><div class="lbl">${mlabel(m).slice(0,3)}</div></div>`).join("");
-  $("list").innerHTML=cur.map(i=>`<div class="item"><div><div>${esc(i.note||i.category)}</div><div class="muted">${i.date} · ${esc(i.category)}</div></div><div><span class="amt">${fmt(i.amount)}</span><button class="del" style="color:var(--accent)" data-edit="${i.i}" aria-label="Edit">✎</button><button class="del" data-del="${i.i}" aria-label="Delete">✕</button></div></div>`).join("")||'<div class="muted">Nothing logged for this month</div>';
+  $("list").innerHTML=cur.map(i=>`<div class="item"><div><div>${esc(i.note||i.category)}</div><div class="muted">${i.date} · ${esc(i.category)}</div></div><div><span class="amt ${i.amount<0?"pos":""}">${i.amount<0?"+":"−"}${fmt(Math.abs(i.amount))}</span><button class="del" style="color:var(--accent)" data-edit="${i.i}" aria-label="Edit">✎</button><button class="del" data-del="${i.i}" aria-label="Delete">✕</button></div></div>`).join("")||'<div class="muted">Nothing logged for this month</div>';
   const t=summaryText();
   $("wa").href="https://wa.me/"+$("wanum").value.replace(/\D/g,"")+"?text="+encodeURIComponent(t||"No expenses yet");
 }
 function summaryText(){
   const cur=rows.filter(i=>i.date.startsWith(ym));if(!cur.length)return "";
-  const sp=spentIn(ym),b=bFor(ym),by={};cur.forEach(i=>by[i.category]=(by[i.category]||0)+i.amount);
-  return "*Expenses "+mlabel(ym)+"*\nSpent: "+fmt(sp)+(b?"\nBudget: "+fmt(b)+"\nLeft in hand: "+fmt(b-sp):"")+"\n\n"+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>c+": "+fmt(v)).join("\n");
+  const sp=spentIn(ym),inc=incIn(ym),b=bFor(ym),by={};cur.filter(i=>i.amount>0).forEach(i=>by[i.category]=(by[i.category]||0)+i.amount);
+  return "*Expenses "+mlabel(ym)+"*\nSpent: "+fmt(sp)+(inc?"\nIncome: +"+fmt(inc):"")+(b?"\nBudget: "+fmt(b)+"\nLeft in hand: "+fmt(b+inc-sp):"")+"\n\n"+Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([c,v])=>c+": "+fmt(v)).join("\n");
 }
-function resetForm(){editRef=null;$("amount").value="";$("note").value="";$("custom").value="";$("date").value=todayStr;$("add").textContent="Add expense";$("cancel").style.display="none";fillCats()}
+function setKind(k){kind=k;$("kexp").classList.toggle("on",k==="exp");$("kinc").classList.toggle("on",k==="inc");fillCats()}
+function resetForm(){kind="exp";$("kexp").classList.add("on");$("kinc").classList.remove("on");editRef=null;$("amount").value="";$("note").value="";$("custom").value="";$("date").value=todayStr;$("add").textContent="Add expense";$("cancel").style.display="none";fillCats()}
 
+async function mutatePortfolio(fn,msg){
+  setStatus("Saving…");
+  for(let a=0;a<3;a++){
+    try{
+      const f=await getFile("portfolio.json");let p={loans:[],investments:[]};
+      try{p=Object.assign(p,JSON.parse(f.text||"{}"))}catch(e){}
+      fn(p);await putFile("portfolio.json",JSON.stringify(p,null,1)+"\n",f.sha,msg);
+      portfolio=p;cache();setStatus("Synced ✓");renderPortfolio();return true;
+    }catch(e){if(!e.conflict){setStatus(e.message);return false}}
+  }
+  setStatus("Could not save, try again");return false;
+}
+function renderPortfolio(){
+  const L=portfolio.loans||[],V=portfolio.investments||[];
+  const out=L.reduce((s,l)=>s+Math.max(0,l.total-l.paid),0);
+  $("loansum").textContent=L.length?"Outstanding: "+fmt(out):"No loans added";
+  $("loanlist").innerHTML=L.map(l=>{const left=Math.max(0,l.total-l.paid),p=l.total?Math.min(100,l.paid/l.total*100):0;
+    return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><b>${esc(l.name)}</b><span class="amt">${fmt(left)} left</span></div><div class="track"><div class="fill" style="width:${p.toFixed(1)}%"></div></div><div class="muted">Paid ${fmt(l.paid)} of ${fmt(l.total)}${l.emi?" · EMI "+fmt(l.emi):""}</div><div class="row" style="margin:6px 0 0"><button data-lpay="${l.id}">Pay</button><button class="del" data-ldel="${l.id}">Delete</button></div></div>`}).join("");
+  const inv=V.reduce((s,v)=>s+v.invested,0),cur=V.reduce((s,v)=>s+v.current,0),g=cur-inv;
+  $("invsum").innerHTML=V.length?"Invested "+fmt(inv)+" · Now "+fmt(cur)+' · <span style="color:'+(g>=0?"var(--good)":"var(--bad)")+'">'+(g>=0?"+":"−")+fmt(Math.abs(g))+(inv?" ("+(g/inv*100).toFixed(1)+"%)":"")+"</span>":"No investments added";
+  $("invlist").innerHTML=V.map(v=>{const g=v.current-v.invested;return `<div class="item"><div><div>${esc(v.name)}</div><div class="muted">Invested ${fmt(v.invested)}</div></div><div><span class="amt" style="color:${g>=0?"var(--good)":"var(--bad)"}">${fmt(v.current)}</span><button class="del" style="color:var(--accent)" data-iupd="${v.id}">✎</button><button class="del" data-idel="${v.id}">✕</button></div></div>`}).join("");
+}
+$("kexp").onclick=()=>setKind("exp");
+$("kinc").onclick=()=>setKind("inc");
+$("addloan").onclick=()=>{
+  const name=$("lname").value.trim(),total=parseFloat($("ltotal").value);if(!name||!(total>0))return;
+  const paid=parseFloat($("lpaid").value)||0,emi=parseFloat($("lemi").value)||0;
+  mutatePortfolio(p=>{p.loans.push({id:"l"+Date.now(),name,total,paid,emi})},"add loan").then(ok=>{if(ok)["lname","ltotal","lpaid","lemi"].forEach(i=>$(i).value="")});
+};
+$("loanlist").onclick=async e=>{
+  const d=e.target.dataset||{};
+  if(d.lpay){const l=(portfolio.loans||[]).find(x=>x.id===d.lpay);if(!l)return;
+    const v=parseFloat(prompt("Payment amount (₹)",l.emi||""));if(!(v>0))return;
+    await mutatePortfolio(p=>{const x=p.loans.find(y=>y.id===d.lpay);if(x)x.paid=Math.min(x.total,x.paid+v)},"loan payment");
+    if(confirm("Also add "+fmt(v)+" as an expense (Loan EMI)?"))await mutate(rs=>rs.push({date:todayStr,amount:v,category:"Loan EMI",note:l.name}),"loan emi expense");}
+  if(d.ldel&&confirm("Delete this loan?"))mutatePortfolio(p=>{p.loans=p.loans.filter(x=>x.id!==d.ldel)},"delete loan");
+};
+$("addinv").onclick=()=>{
+  const name=$("iname").value.trim(),invested=parseFloat($("iinv").value);if(!name||!(invested>=0))return;
+  const c=parseFloat($("icur").value);const current=isNaN(c)?invested:c;
+  mutatePortfolio(p=>{p.investments.push({id:"i"+Date.now(),name,invested,current})},"add investment").then(ok=>{if(ok)["iname","iinv","icur"].forEach(i=>$(i).value="")});
+};
+$("invlist").onclick=e=>{
+  const d=e.target.dataset||{};
+  if(d.iupd){const v0=(portfolio.investments||[]).find(x=>x.id===d.iupd);if(!v0)return;
+    const v=parseFloat(prompt("Current value (₹)",v0.current));if(isNaN(v))return;
+    mutatePortfolio(p=>{const x=p.investments.find(y=>y.id===d.iupd);if(x)x.current=v},"update investment");}
+  if(d.idel&&confirm("Delete this investment?"))mutatePortfolio(p=>{p.investments=p.investments.filter(x=>x.id!==d.idel)},"delete investment");
+};
 $("prev").onclick=()=>{ym=shift(ym,-1);render()};
 $("next").onclick=()=>{ym=shift(ym,1);render()};
 $("sync").onclick=loadAll;
@@ -212,7 +285,7 @@ $("add").onclick=async()=>{
   const amount=parseFloat($("amount").value);if(!(amount>0)){$("amount").focus();return}
   let cat=$("category").value;
   if(cat==="__new"){const c=$("custom").value.trim();cat=c?c.charAt(0).toUpperCase()+c.slice(1):"Other"}
-  const rec={date:$("date").value,amount,category:cat,note:$("note").value.trim()};
+  const rec={date:$("date").value,amount:kind==="inc"?-amount:amount,category:cat,note:$("note").value.trim()};
   const ref=editRef;
   const ok=await mutate(rs=>{
     if(ref){const i=rs.findIndex(r=>same(r,ref));if(i>=0)rs[i]=rec;else rs.push(rec)}else rs.push(rec);
@@ -223,7 +296,7 @@ $("cancel").onclick=resetForm;
 $("list").onclick=async e=>{
   const d=e.target.dataset||{};
   if(d.edit!==undefined){const r=rows[Number(d.edit)];if(!r)return;editRef=Object.assign({},r);
-    $("amount").value=r.amount;$("note").value=r.note;$("date").value=r.date;fillCats(r.category);
+    kind=r.amount<0?"inc":"exp";$("kexp").classList.toggle("on",kind==="exp");$("kinc").classList.toggle("on",kind==="inc");$("amount").value=Math.abs(r.amount);$("note").value=r.note;$("date").value=r.date;fillCats(r.category);
     $("add").textContent="Save changes";$("cancel").style.display="block";$("amount").scrollIntoView({behavior:"smooth",block:"center"})}
   if(d.del!==undefined){const r=rows[Number(d.del)];if(!r||!confirm("Delete this expense?"))return;
     mutate(rs=>{const i=rs.findIndex(x=>same(x,r));if(i>=0)rs.splice(i,1)},"delete expense")}
@@ -240,8 +313,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadAll()}
 $("date").value=todayStr;
 try{$("wanum").value=localStorage.getItem("wa")||""}catch(e){}
 fillCats();
-if(cfg){$("app").style.display="block";render();loadAll()}else{$("setup").style.display="block"}
+if(cfg){$("app").style.display="block";render();renderPortfolio();loadAll()}else{$("setup").style.display="block"}
 </script>
 </body>
-    </html>
-                                                                                                                           
+</html>

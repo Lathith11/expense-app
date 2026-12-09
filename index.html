@@ -39,6 +39,10 @@ button.del{background:none;border:0;color:var(--bad);padding:4px 8px}
 a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius:10px;padding:10px;text-decoration:none;font-weight:600}
 .seg{gap:0}.seg button{flex:1;border-radius:0;font-weight:600}.seg button:first-child{border-radius:10px 0 0 10px}.seg button:last-child{border-radius:0 10px 10px 0}.seg button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .pos{color:var(--good)}
+main{padding-bottom:84px}
+#tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
+#tabs button{flex:1;border:0;border-radius:0;background:none;padding:12px 4px;font-size:.9rem;color:var(--muted)}
+#tabs button.on{color:var(--accent);font-weight:700}
 </style>
 </head>
 <body>
@@ -53,6 +57,7 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
 </div>
 
 <div id="app" style="display:none">
+<div id="pg-home">
 <div class="nav"><button id="prev" aria-label="Previous month">‹</button><b id="mname"></b><button id="sync" aria-label="Refresh">↻</button><button id="next" aria-label="Next month">›</button></div>
 <div class="muted" id="status" style="margin:-4px 0 10px;text-align:center"></div>
 
@@ -85,6 +90,13 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
 <div class="card"><strong>Last 6 months</strong><div class="muted"><span style="color:var(--bar)">■</span> Budget &nbsp;<span style="color:var(--accent)">■</span> Spent</div><div class="chart" id="chart"></div></div>
 <div class="card"><strong>Transactions</strong><div id="list" style="margin-top:6px"></div></div>
 
+<div class="card">
+  <input id="wanum" type="tel" inputmode="numeric" placeholder="WhatsApp number with country code, e.g. 919876543210" style="width:100%;margin-bottom:8px">
+  <a class="wa" id="wa" target="_blank" rel="noopener">Send summary to WhatsApp</a>
+  <div class="muted" style="margin-top:10px"><a href="#" id="logout" style="color:var(--muted)">Disconnect this phone</a></div>
+</div>
+</div>
+<div id="pg-loans" style="display:none">
 <div class="card"><strong>Loans</strong>
   <div class="muted" id="loansum"></div>
   <div id="loanlist"></div>
@@ -93,6 +105,8 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
   <button class="primary" id="addloan">Add loan</button>
 </div>
 
+</div>
+<div id="pg-inv" style="display:none">
 <div class="card"><strong>Investments</strong>
   <div class="muted" id="invsum"></div>
   <div id="invlist"></div>
@@ -101,11 +115,8 @@ a.wa{display:block;text-align:center;background:#25a244;color:#fff;border-radius
   <button class="primary" id="addinv">Add investment</button>
 </div>
 
-<div class="card">
-  <input id="wanum" type="tel" inputmode="numeric" placeholder="WhatsApp number with country code, e.g. 919876543210" style="width:100%;margin-bottom:8px">
-  <a class="wa" id="wa" target="_blank" rel="noopener">Send summary to WhatsApp</a>
-  <div class="muted" style="margin-top:10px"><a href="#" id="logout" style="color:var(--muted)">Disconnect this phone</a></div>
 </div>
+<nav id="tabs"><button data-tab="home" class="on">🏠 Home</button><button data-tab="loans">🏦 Loans</button><button data-tab="inv">📈 Invest</button></nav>
 </div>
 </main>
 
@@ -310,6 +321,12 @@ $("csave").onclick=()=>{
 };
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadAll()});
 
+function showTab(t){
+  ["home","loans","inv"].forEach(k=>{$("pg-"+k).style.display=k===t?"block":"none"});
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
+  window.scrollTo(0,0);
+}
+$("tabs").onclick=e=>{const t=e.target.dataset&&e.target.dataset.tab;if(t)showTab(t)};
 $("date").value=todayStr;
 try{$("wanum").value=localStorage.getItem("wa")||""}catch(e){}
 fillCats();

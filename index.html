@@ -43,6 +43,10 @@ main{padding-bottom:84px}
 #tabs{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
 #tabs button{flex:1;border:0;border-radius:0;background:none;padding:12px 4px;font-size:.9rem;color:var(--muted)}
 #tabs button.on{color:var(--accent);font-weight:700}
+.loan{border-top:1px solid var(--line);padding:12px 0}.loan:first-child{border-top:0}
+.lrow{display:flex;align-items:center;gap:12px;margin:8px 0}.lleg{flex:1;font-size:.85rem;min-width:0}
+.lleg div{display:flex;align-items:center;gap:6px;margin:4px 0}.lleg i{width:9px;height:9px;border-radius:50%;flex:none}.lleg b{margin-left:auto}
+.lgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;font-size:.85rem}.lgrid span{display:block;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -100,9 +104,14 @@ main{padding-bottom:84px}
 <div class="card"><strong>Loans</strong>
   <div class="muted" id="loansum"></div>
   <div id="loanlist"></div>
-  <div class="row" style="margin-top:10px"><input id="lname" placeholder="Loan name"><input id="ltotal" type="number" inputmode="decimal" placeholder="Total (₹)"></div>
-  <div class="row"><input id="lpaid" type="number" inputmode="decimal" placeholder="Already paid (₹)"><input id="lemi" type="number" inputmode="decimal" placeholder="EMI (₹)"></div>
+  <div class="row" style="margin-top:10px"><input id="lname" placeholder="Loan name"><input id="ltotal" type="number" inputmode="decimal" placeholder="Total loan amount (₹)"></div>
+  <div class="row"><input id="lemi" type="number" inputmode="decimal" placeholder="EMI (₹)"><input id="lrate" type="number" inputmode="decimal" placeholder="Interest % a year (optional)"></div>
+  <div class="row"><input id="ltenure" type="number" inputmode="numeric" placeholder="Total months"><input id="lmpaid" type="number" inputmode="numeric" placeholder="Months paid"></div>
+  <div class="row"><input id="lpaid" type="number" inputmode="decimal" placeholder="Principal paid (optional)"><input id="lint" type="number" inputmode="decimal" placeholder="Interest paid (optional)"></div>
+  <div class="row"><input id="lover" type="number" inputmode="decimal" placeholder="Overdue amount (optional)"></div>
+  <div class="muted" style="margin-bottom:8px">Leave principal and interest paid empty and the app works them out from the EMI and months.</div>
   <button class="primary" id="addloan">Add loan</button>
+  <button id="lcancel" style="display:none;width:100%;margin-top:8px">Cancel edit</button>
 </div>
 
 </div>
@@ -110,9 +119,20 @@ main{padding-bottom:84px}
 <div class="card"><strong>Investments</strong>
   <div class="muted" id="invsum"></div>
   <div id="invlist"></div>
-  <div class="row" style="margin-top:10px"><input id="iname" placeholder="Investment name"></div>
-  <div class="row"><input id="iinv" type="number" inputmode="decimal" placeholder="Invested (₹)"><input id="icur" type="number" inputmode="decimal" placeholder="Current value (₹)"></div>
-  <button class="primary" id="addinv">Add investment</button>
+  <div class="row" style="margin-top:10px"><select id="itype"><option value="sip">SIP (mutual fund, live NAV)</option><option value="lump">One-time buy (mutual fund, live NAV)</option><option value="manual">Other (enter value yourself)</option></select></div>
+  <div id="mfbox">
+    <div class="row"><input id="isearch" placeholder="Search fund, e.g. nifty 50 index"><button id="isbtn">Search</button></div>
+    <div id="iresults"></div>
+    <div class="muted" id="ipick"></div>
+    <div class="row" style="margin-top:6px"><input id="iamt" type="number" inputmode="decimal" placeholder="SIP amount per month (₹)"><input id="idate" type="date"></div>
+    <div class="muted">Date = first SIP date (or the buy date).</div>
+  </div>
+  <div id="manbox" style="display:none">
+    <div class="row"><input id="iname" placeholder="Investment name"></div>
+    <div class="row"><input id="iinv" type="number" inputmode="decimal" placeholder="Invested (₹)"><input id="icur" type="number" inputmode="decimal" placeholder="Current value (₹)"></div>
+  </div>
+  <div class="muted" id="imsg" style="color:var(--bad)"></div>
+  <button class="primary" id="addinv" style="margin-top:6px">Add investment</button>
 </div>
 
 </div>
@@ -180,7 +200,7 @@ async function loadAll(){
     rows=loadRows(c.text);
     try{budgets=JSON.parse(b.text||"{}")}catch(e){budgets={}}
     try{portfolio=Object.assign({loans:[],investments:[]},JSON.parse(pf.text||"{}"))}catch(e){}
-    cache();setStatus("Synced ✓");render();renderPortfolio();
+    cache();setStatus("Synced ✓");render();renderPortfolio();refreshLive();
   }catch(e){setStatus(e.message)}
   busy=false;
 }
@@ -245,40 +265,150 @@ async function mutatePortfolio(fn,msg){
       const f=await getFile("portfolio.json");let p={loans:[],investments:[]};
       try{p=Object.assign(p,JSON.parse(f.text||"{}"))}catch(e){}
       fn(p);await putFile("portfolio.json",JSON.stringify(p,null,1)+"\n",f.sha,msg);
-      portfolio=p;cache();setStatus("Synced ✓");renderPortfolio();return true;
+      portfolio=p;cache();setStatus("Synced ✓");renderPortfolio();refreshLive();return true;
     }catch(e){if(!e.conflict){setStatus(e.message);return false}}
   }
   setStatus("Could not save, try again");return false;
 }
+let pick=null;const live={};const navCache={};
+const toISO=d=>d.split("-").reverse().join("-");
+async function loadNav(code){
+  if(navCache[code])return navCache[code];
+  try{const c=JSON.parse(localStorage.getItem("nav-"+code)||"null");if(c&&Date.now()-c.t<216e5){navCache[code]=c.data;return c.data}}catch(e){}
+  const r=await fetch("https://api.mfapi.in/mf/"+code);
+  if(!r.ok)throw new Error("NAV "+r.status);
+  const j=await r.json();
+  const data=(j.data||[]).map(x=>({d:toISO(x.date),nav:parseFloat(x.nav)})).filter(x=>x.nav>0).reverse();
+  if(!data.length)throw new Error("no NAV data");
+  navCache[code]=data;
+  try{localStorage.setItem("nav-"+code,JSON.stringify({t:Date.now(),data}))}catch(e){}
+  return data;
+}
+function navOnOrAfter(data,date){
+  let lo=0,hi=data.length-1,ans=-1;
+  while(lo<=hi){const m=(lo+hi)>>1;if(data[m].d>=date){ans=m;hi=m-1}else lo=m+1}
+  return ans<0?data[data.length-1]:data[ans];
+}
+function calcFund(v,data){
+  const last=data[data.length-1];let invested=0,units=0,count=0;
+  const buy=date=>{const e=navOnOrAfter(data,date);units+=v.amount/e.nav;invested+=v.amount;count++};
+  if(v.type==="lump"){if(v.start<=todayStr)buy(v.start)}
+  else{
+    const [y,m,d]=v.start.split("-").map(Number);
+    for(let i=0;i<600;i++){
+      const dt=new Date(y,m-1+i,1),dim=new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate();
+      const ds=dt.getFullYear()+"-"+String(dt.getMonth()+1).padStart(2,"0")+"-"+String(Math.min(d,dim)).padStart(2,"0");
+      if(ds>todayStr)break;buy(ds);
+    }
+  }
+  return{invested,units,count,nav:last.nav,navDate:last.d,current:units*last.nav};
+}
+async function refreshLive(){
+  for(const v of (portfolio.investments||[])){
+    if(v.type!=="sip"&&v.type!=="lump")continue;
+    try{live[v.id]=calcFund(v,await loadNav(v.code))}catch(e){live[v.id]={err:e.message}}
+  }
+  renderPortfolio();
+}
+function irr(P,emi,n){
+  if(!(P>0&&emi>0&&n>0)||emi*n<=P)return 0;
+  let lo=0,hi=1;
+  for(let i=0;i<80;i++){const r=(lo+hi)/2,pv=emi*(1-Math.pow(1+r,-n))/r;if(pv>P)lo=r;else hi=r}
+  return (lo+hi)/2;
+}
+function amort(P,emi,r,k){let bal=P,ip=0;for(let i=0;i<k&&bal>0;i++){const it=bal*r;ip+=it;bal-=Math.min(bal,emi-it)}return{pp:P-bal,ip}}
+function loanRate(l){return l.rate>0?l.rate/1200:(l.emi>0&&l.tenure>0?irr(l.total,l.emi,l.tenure):0)}
+function loanCalc(l){
+  const r=loanRate(l),out=Math.max(0,l.total-(l.paid||0));
+  const left=l.tenure>0?Math.max(0,l.tenure-(l.mpaid||0)):null;
+  let months=left,payable=out;
+  if(l.emi>0&&left!==null)payable=left*l.emi;
+  else if(l.emi>0&&out>0){
+    if(r>0){if(l.emi>out*r)months=Math.ceil(-Math.log(1-r*out/l.emi)/Math.log(1+r))}
+    else months=Math.ceil(out/l.emi);
+    if(months)payable=months*l.emi;
+  }
+  return{r,out,months,payable,im:out*r};
+}
+function donut(parts){
+  const C=2*Math.PI*34,tot=parts.reduce((s,p)=>s+p.v,0)||1;let off=0;
+  const arcs=parts.filter(p=>p.v>0).map(p=>{const len=C*p.v/tot;
+    const a=`<circle cx="55" cy="55" r="34" fill="none" stroke="${p.c}" stroke-width="16" stroke-dasharray="${len.toFixed(2)} ${(C-len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 55 55)"/>`;off+=len;return a}).join("");
+  return `<svg viewBox="0 0 110 110" width="110" height="110" style="flex:none"><circle cx="55" cy="55" r="50" fill="none" stroke="#5b7fe6" stroke-width="5"/>${arcs}</svg>`;
+}
 function renderPortfolio(){
   const L=portfolio.loans||[],V=portfolio.investments||[];
-  const out=L.reduce((s,l)=>s+Math.max(0,l.total-l.paid),0);
-  $("loansum").textContent=L.length?"Outstanding: "+fmt(out):"No loans added";
-  $("loanlist").innerHTML=L.map(l=>{const left=Math.max(0,l.total-l.paid),p=l.total?Math.min(100,l.paid/l.total*100):0;
-    return `<div class="item" style="display:block"><div style="display:flex;justify-content:space-between"><b>${esc(l.name)}</b><span class="amt">${fmt(left)} left</span></div><div class="track"><div class="fill" style="width:${p.toFixed(1)}%"></div></div><div class="muted">Paid ${fmt(l.paid)} of ${fmt(l.total)}${l.emi?" · EMI "+fmt(l.emi):""}</div><div class="row" style="margin:6px 0 0"><button data-lpay="${l.id}">Pay</button><button class="del" data-ldel="${l.id}">Delete</button></div></div>`}).join("");
-  const inv=V.reduce((s,v)=>s+v.invested,0),cur=V.reduce((s,v)=>s+v.current,0),g=cur-inv;
+  const payTotal=L.reduce((s,l)=>s+loanCalc(l).payable,0),overTotal=L.reduce((s,l)=>s+(l.overdue||0),0);
+  $("loansum").textContent=L.length?"Total outstanding: "+fmt(payTotal)+" · Overdue: "+fmt(overTotal):"No loans added";
+  $("loanlist").innerHTML=L.map(l=>{const c=loanCalc(l);
+    return `<div class="loan"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(l.name)}</b>${l.overdue>0?'<span style="color:var(--bad)">Overdue '+fmt(l.overdue)+'</span>':""}</div>
+<div class="lrow">${donut([{v:l.paid||0,c:"#ef5b6b"},{v:l.intPaid||0,c:"#4a525e"},{v:c.payable,c:"#22cc88"}])}
+<div class="lleg"><div><i style="background:#5b7fe6"></i>Total Loan Amt<b>${fmt(l.total)}</b></div><div><i style="background:#ef5b6b"></i>Principal Paid<b>${fmt(l.paid||0)}</b></div><div><i style="background:#22cc88"></i>Total Outstanding<b>${fmt(c.payable)}</b></div><div><i style="background:#4a525e"></i>Interest Paid<b>${fmt(l.intPaid||0)}</b></div></div></div>
+<div class="lgrid"><div><span>Current EMI</span><b>${l.emi?fmt(l.emi):"–"}</b></div><div><span>Loan Tenure</span><b>${l.tenure?(l.mpaid||0)+"/"+l.tenure+" months":(c.months?"~"+c.months+" months left":"–")}</b></div><div><span>${l.rate?"Interest rate":"Effective rate"}</span><b>${c.r?(c.r*1200).toFixed(1)+"% a year":"–"}</b></div><div><span>Interest this month</span><b>${c.im?"≈ "+fmt(c.im):"–"}</b></div></div>
+<div class="row" style="margin:10px 0 0"><button data-lpay="${l.id}">Pay EMI</button><button data-ledit="${l.id}">Edit</button><button class="del" data-ldel="${l.id}">Delete</button></div></div>`}).join("");
+  const val=v=>{if(v.type==="sip"||v.type==="lump"){const x=live[v.id];return x&&!x.err?{inv:x.invested,cur:x.current,x}:{inv:0,cur:0,x}}return{inv:v.invested,cur:v.current,x:null}};
+  let inv=0,cur=0;V.forEach(v=>{const t=val(v);inv+=t.inv;cur+=t.cur});
+  const g=cur-inv;
   $("invsum").innerHTML=V.length?"Invested "+fmt(inv)+" · Now "+fmt(cur)+' · <span style="color:'+(g>=0?"var(--good)":"var(--bad)")+'">'+(g>=0?"+":"−")+fmt(Math.abs(g))+(inv?" ("+(g/inv*100).toFixed(1)+"%)":"")+"</span>":"No investments added";
-  $("invlist").innerHTML=V.map(v=>{const g=v.current-v.invested;return `<div class="item"><div><div>${esc(v.name)}</div><div class="muted">Invested ${fmt(v.invested)}</div></div><div><span class="amt" style="color:${g>=0?"var(--good)":"var(--bad)"}">${fmt(v.current)}</span><button class="del" style="color:var(--accent)" data-iupd="${v.id}">✎</button><button class="del" data-idel="${v.id}">✕</button></div></div>`}).join("");
+  $("invlist").innerHTML=V.map(v=>{const t=val(v),gg=t.cur-t.inv,mf=v.type==="sip"||v.type==="lump";
+    let sub;
+    if(!mf)sub="Invested "+fmt(t.inv);
+    else if(!t.x)sub="Fetching live NAV…";
+    else if(t.x.err)sub="Live NAV unavailable ("+esc(t.x.err)+")";
+    else sub=(v.type==="sip"?"SIP "+fmt(v.amount)+"/month since "+v.start+" · "+t.x.count+" instalments":"Bought "+v.start)+" · Invested "+fmt(t.inv)+" · "+t.x.units.toFixed(3)+" units · NAV ₹"+t.x.nav.toFixed(2)+" ("+t.x.navDate+")";
+    return `<div class="item"><div style="min-width:0"><div>${esc(v.name)}</div><div class="muted">${sub}</div></div><div style="white-space:nowrap"><span class="amt" style="color:${gg>=0?"var(--good)":"var(--bad)"}">${fmt(t.cur)}</span>${mf?"":`<button class="del" style="color:var(--accent)" data-iupd="${v.id}">✎</button>`}<button class="del" data-idel="${v.id}">✕</button></div></div>`}).join("");
 }
 $("kexp").onclick=()=>setKind("exp");
 $("kinc").onclick=()=>setKind("inc");
+let loanEdit=null;
+const LF=["lname","ltotal","lemi","lrate","ltenure","lmpaid","lpaid","lint","lover"];
+function loanReset(){loanEdit=null;LF.forEach(i=>$(i).value="");$("addloan").textContent="Add loan";$("lcancel").style.display="none"}
+$("lcancel").onclick=loanReset;
 $("addloan").onclick=()=>{
-  const name=$("lname").value.trim(),total=parseFloat($("ltotal").value);if(!name||!(total>0))return;
-  const paid=parseFloat($("lpaid").value)||0,emi=parseFloat($("lemi").value)||0;
-  mutatePortfolio(p=>{p.loans.push({id:"l"+Date.now(),name,total,paid,emi})},"add loan").then(ok=>{if(ok)["lname","ltotal","lpaid","lemi"].forEach(i=>$(i).value="")});
+  const g=i=>parseFloat($(i).value);
+  const name=$("lname").value.trim(),total=g("ltotal");if(!name||!(total>0))return;
+  const l={name,total,emi:g("lemi")||0,rate:g("lrate")||0,tenure:Math.round(g("ltenure"))||0,mpaid:Math.round(g("lmpaid"))||0,paid:g("lpaid"),intPaid:g("lint"),overdue:g("lover")||0};
+  if((isNaN(l.paid)||isNaN(l.intPaid))&&l.emi>0&&l.tenure>0){const a=amort(total,l.emi,loanRate(l),l.mpaid);if(isNaN(l.paid))l.paid=a.pp;if(isNaN(l.intPaid))l.intPaid=a.ip}
+  l.paid=isNaN(l.paid)?0:Math.round(l.paid);l.intPaid=isNaN(l.intPaid)?0:Math.round(l.intPaid);
+  const id=loanEdit;
+  mutatePortfolio(p=>{if(id){const x=p.loans.find(y=>y.id===id);if(x)Object.assign(x,l)}else p.loans.push(Object.assign({id:"l"+Date.now()},l))},id?"edit loan":"add loan").then(ok=>{if(ok)loanReset()});
 };
 $("loanlist").onclick=async e=>{
   const d=e.target.dataset||{};
   if(d.lpay){const l=(portfolio.loans||[]).find(x=>x.id===d.lpay);if(!l)return;
     const v=parseFloat(prompt("Payment amount (₹)",l.emi||""));if(!(v>0))return;
-    await mutatePortfolio(p=>{const x=p.loans.find(y=>y.id===d.lpay);if(x)x.paid=Math.min(x.total,x.paid+v)},"loan payment");
+    await mutatePortfolio(p=>{const x=p.loans.find(y=>y.id===d.lpay);if(!x)return;
+      const r=loanRate(x),out=Math.max(0,x.total-(x.paid||0)),im=out*r,princ=Math.min(out,Math.max(0,v-im)),ip=Math.max(0,Math.min(im,v-princ));
+      x.paid=Math.round((x.paid||0)+princ);x.intPaid=Math.round((x.intPaid||0)+ip);
+      if(!(x.emi>0)||v>=x.emi*0.99)x.mpaid=Math.min(x.tenure||1e9,(x.mpaid||0)+1)},"loan payment");
     if(confirm("Also add "+fmt(v)+" as an expense (Loan EMI)?"))await mutate(rs=>rs.push({date:todayStr,amount:v,category:"Loan EMI",note:l.name}),"loan emi expense");}
+  if(d.ledit){const l=(portfolio.loans||[]).find(x=>x.id===d.ledit);if(!l)return;
+    loanEdit=l.id;const set=(i,v)=>{$(i).value=(v===undefined||v===null||v===0)?"":v};
+    set("lname",l.name);set("ltotal",l.total);set("lemi",l.emi);set("lrate",l.rate);set("ltenure",l.tenure);set("lmpaid",l.mpaid);set("lpaid",l.paid);set("lint",l.intPaid);set("lover",l.overdue);
+    $("addloan").textContent="Save changes";$("lcancel").style.display="block";$("lname").scrollIntoView({behavior:"smooth",block:"center"});}
   if(d.ldel&&confirm("Delete this loan?"))mutatePortfolio(p=>{p.loans=p.loans.filter(x=>x.id!==d.ldel)},"delete loan");
 };
+$("itype").onchange=()=>{const t=$("itype").value;$("mfbox").style.display=t==="manual"?"none":"block";$("manbox").style.display=t==="manual"?"block":"none";$("iamt").placeholder=t==="sip"?"SIP amount per month (₹)":"Amount invested (₹)"};
+$("isbtn").onclick=async()=>{
+  const q=$("isearch").value.trim();if(q.length<3){$("iresults").textContent="Type at least 3 letters";return}
+  $("iresults").textContent="Searching…";
+  try{const r=await fetch("https://api.mfapi.in/mf/search?q="+encodeURIComponent(q));const j=await r.json();
+    $("iresults").innerHTML=(j||[]).slice(0,8).map(f=>`<div class="item" style="cursor:pointer" data-pick="${f.schemeCode}" data-nm="${esc(f.schemeName)}">${esc(f.schemeName)}</div>`).join("")||'<div class="muted">No funds found</div>';
+  }catch(e){$("iresults").textContent="Search failed. Check your internet."}
+};
+$("iresults").onclick=e=>{const d=e.target.dataset||{};if(!d.pick)return;pick={code:d.pick,name:d.nm};$("ipick").textContent="Selected: "+pick.name;$("iresults").innerHTML=""};
 $("addinv").onclick=()=>{
-  const name=$("iname").value.trim(),invested=parseFloat($("iinv").value);if(!name||!(invested>=0))return;
-  const c=parseFloat($("icur").value);const current=isNaN(c)?invested:c;
-  mutatePortfolio(p=>{p.investments.push({id:"i"+Date.now(),name,invested,current})},"add investment").then(ok=>{if(ok)["iname","iinv","icur"].forEach(i=>$(i).value="")});
+  const t=$("itype").value;$("imsg").textContent="";
+  if(t==="manual"){
+    const name=$("iname").value.trim(),invested=parseFloat($("iinv").value);if(!name||!(invested>=0)){$("imsg").textContent="Enter a name and the invested amount";return}
+    const c=parseFloat($("icur").value);const current=isNaN(c)?invested:c;
+    mutatePortfolio(p=>{p.investments.push({id:"i"+Date.now(),name,type:"manual",invested,current})},"add investment").then(ok=>{if(ok)["iname","iinv","icur"].forEach(i=>$(i).value="")});
+  }else{
+    const amount=parseFloat($("iamt").value),start=$("idate").value;
+    if(!pick){$("imsg").textContent="Search and pick a fund first";return}
+    if(!(amount>0)||!start){$("imsg").textContent="Enter the amount and the start date";return}
+    mutatePortfolio(p=>{p.investments.push({id:"i"+Date.now(),name:pick.name,type:t,code:pick.code,amount,start})},"add investment").then(ok=>{if(ok){pick=null;$("ipick").textContent="";$("iamt").value="";$("isearch").value=""}});
+  }
 };
 $("invlist").onclick=e=>{
   const d=e.target.dataset||{};

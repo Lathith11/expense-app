@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#071a3a">
+<title>Expense Tracker - Sign in</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+:root{--text:#eaf2ff;--muted:#9db4d8;--accent:#2fd4a0;--bad:#ff9aa6}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);background:linear-gradient(160deg,#071a3a,#0b3a6f 60%,#0a5a7a);overflow:hidden;padding:16px}
+#sky{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.fly{position:absolute;bottom:-50px;font-weight:700;opacity:0;white-space:nowrap;animation:fly linear infinite;text-shadow:0 2px 8px rgba(0,0,0,.35)}
+.fly.in{color:#2fd4a0}.fly.out{color:#ff8a9a}.fly.coin{color:#ffd166}
+@keyframes fly{0%{transform:translateY(0) rotate(var(--r));opacity:0}10%{opacity:.9}85%{opacity:.6}100%{transform:translateY(-120vh) rotate(calc(var(--r) * -1));opacity:0}}
+#chart{position:fixed;left:0;right:0;bottom:0;width:100%;height:24vh;opacity:.4;pointer-events:none}
+#chart .line{stroke-dasharray:900;stroke-dashoffset:900;animation:draw 6s ease-out infinite alternate}
+@keyframes draw{to{stroke-dashoffset:0}}
+.card{position:relative;width:min(100%,380px);padding:22px;border-radius:20px;background:rgba(9,27,60,.74);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.14);box-shadow:0 20px 50px rgba(0,0,0,.4)}
+.logo{width:64px;height:64px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:800;color:#3a2a00;background:radial-gradient(circle at 30% 30%,#ffe9a3,#ffc233);animation:pulse 2.6s ease-in-out infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,194,51,.5)}50%{box-shadow:0 0 0 14px rgba(255,194,51,0)}}
+h1{font-size:1.25rem;text-align:center;margin:0 0 4px}
+.sub{text-align:center;color:var(--muted);font-size:.85rem;margin-bottom:14px}
+#tabs{display:flex;margin-bottom:14px;background:rgba(255,255,255,.08);border-radius:12px;padding:4px}
+#tabs button{flex:1;border:0;background:none;color:var(--muted);padding:9px;border-radius:9px;font:inherit;font-weight:600}
+#tabs button.on{background:var(--accent);color:#06281f}
+input{width:100%;margin-bottom:10px;padding:12px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:var(--text);font:inherit}
+input::placeholder{color:#7f97bd}
+.pw{position:relative}.pw button{position:absolute;right:6px;top:6px;border:0;background:none;color:var(--muted);padding:6px 8px;font:inherit}
+.go{width:100%;border:0;border-radius:12px;padding:13px;font:inherit;font-weight:700;color:#06281f;background:linear-gradient(90deg,#2fd4a0,#7bf0c8);margin-top:2px}
+.link{background:none;border:0;color:#8ec5ff;font:inherit;padding:8px 0;text-decoration:underline}
+#msg{min-height:1.3em;text-align:center;font-size:.85rem;margin-top:8px}
+.banner{font-size:.75rem;color:#ffd166;text-align:center;margin-bottom:10px}
+.view{display:none}
+@media (prefers-reduced-motion:reduce){.fly,#chart .line,.logo{animation:none}.fly{opacity:.5;bottom:20%}#chart .line{stroke-dashoffset:0}}
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<svg id="chart" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2fd4a0" stop-opacity=".35"/><stop offset="1" stop-color="#2fd4a0" stop-opacity="0"/></linearGradient></defs>
+  <path d="M0 100 L40 90 L80 96 L120 70 L160 78 L200 50 L240 58 L280 30 L320 38 L360 14 L400 20 L400 120 L0 120 Z" fill="url(#g)"/>
+  <path class="line" d="M0 100 L40 90 L80 96 L120 70 L160 78 L200 50 L240 58 L280 30 L320 38 L360 14 L400 20" fill="none" stroke="#2fd4a0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+
+<main class="card">
+  <div class="logo">₹</div>
+  <h1>Expense Tracker</h1>
+  <div class="sub">Track spending, loans and investments in one place</div>
+  <div class="banner" id="demo" style="display:none">Demo mode: add your Supabase keys at the top of this file to turn on sign-in.</div>
+
+  <div id="tabs"><button id="t-login" class="on">Log in</button><button id="t-signup">Sign up</button></div>
+
+  <form class="view" id="v-login" style="display:block" onsubmit="return false">
+    <input id="l-email" type="email" placeholder="Email" autocomplete="email" autocapitalize="none">
+    <div class="pw"><input id="l-pass" type="password" placeholder="Password" autocomplete="current-password"><button type="button" data-eye="l-pass">Show</button></div>
+    <button class="go" id="b-login">Log in</button>
+    <div style="text-align:center"><button type="button" class="link" id="to-forgot">Forgot password?</button></div>
+  </form>
+
+  <form class="view" id="v-signup" onsubmit="return false">
+    <input id="s-name" placeholder="Your name" autocomplete="name">
+    <input id="s-email" type="email" placeholder="Email" autocomplete="email" autocapitalize="none">
+    <div class="pw"><input id="s-pass" type="password" placeholder="Password (8+ characters)" autocomplete="new-password"><button type="button" data-eye="s-pass">Show</button></div>
+    <input id="s-pass2" type="password" placeholder="Confirm password" autocomplete="new-password">
+    <button class="go" id="b-signup">Create account</button>
+  </form>
+
+  <form class="view" id="v-forgot" onsubmit="return false">
+    <div class="sub">Enter your email and we will send you a link to reset your password.</div>
+    <input id="f-email" type="email" placeholder="Email" autocomplete="email" autocapitalize="none">
+    <button class="go" id="b-forgot">Send reset link</button>
+    <div style="text-align:center"><button type="button" class="link" id="to-login">Back to log in</button></div>
+  </form>
+
+  <form class="view" id="v-reset" onsubmit="return false">
+    <div class="sub">Choose a new password.</div>
+    <div class="pw"><input id="r-pass" type="password" placeholder="New password (8+ characters)" autocomplete="new-password"><button type="button" data-eye="r-pass">Show</button></div>
+    <button class="go" id="b-reset">Save new password</button>
+  </form>
+
+  <div class="view" id="v-in">
+    <div class="sub" id="who"></div>
+    <button class="go" id="b-out">Log out</button>
+  </div>
+
+  <div id="msg" role="status"></div>
+</main>
+
+<script>
+/* Fill these two from your Supabase project (Project Settings > API). Leave empty for demo mode. */
+const SUPABASE_URL="";
+const SUPABASE_KEY="";
+
+const $=id=>document.getElementById(id);
+let sb=null;
+try{if(SUPABASE_URL&&SUPABASE_KEY&&window.supabase)sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY)}catch(e){}
+if(!sb)$("demo").style.display="block";
+
+const msg=(t,ok)=>{$("msg").textContent=t||"";$("msg").style.color=ok?"#2fd4a0":"#ff9aa6"};
+function view(v){
+  ["login","signup","forgot","reset","in"].forEach(x=>{$("v-"+x).style.display=x===v?"block":"none"});
+  $("tabs").style.display=(v==="login"||v==="signup")?"flex":"none";
+  $("t-login").classList.toggle("on",v==="login");$("t-signup").classList.toggle("on",v==="signup");
+  msg("");
+}
+const validEmail=e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+const needSb=()=>{if(!sb){msg("Demo mode: sign-in is not connected yet.");return true}return false};
+
+$("t-login").onclick=()=>view("login");
+$("t-signup").onclick=()=>view("signup");
+$("to-forgot").onclick=()=>view("forgot");
+$("to-login").onclick=()=>view("login");
+document.querySelectorAll("[data-eye]").forEach(b=>b.onclick=()=>{const i=$(b.dataset.eye);const show=i.type==="password";i.type=show?"text":"password";b.textContent=show?"Hide":"Show"});
+
+$("b-login").onclick=async()=>{
+  const email=$("l-email").value.trim(),password=$("l-pass").value;
+  if(!validEmail(email)||!password){msg("Enter your email and password");return}
+  if(needSb())return;msg("Signing in…",true);
+  const {error}=await sb.auth.signInWithPassword({email,password});
+  if(error)msg(error.message);
+};
+$("b-signup").onclick=async()=>{
+  const name=$("s-name").value.trim(),email=$("s-email").value.trim(),p=$("s-pass").value;
+  if(!name){msg("Enter your name");return}
+  if(!validEmail(email)){msg("Enter a valid email");return}
+  if(p.length<8){msg("Password must be at least 8 characters");return}
+  if(p!==$("s-pass2").value){msg("Passwords do not match");return}
+  if(needSb())return;msg("Creating your account…",true);
+  const {data,error}=await sb.auth.signUp({email,password:p,options:{data:{name},emailRedirectTo:location.origin+location.pathname}});
+  if(error){msg(error.message);return}
+  if(data.session)return;
+  msg("Check your email and tap the confirmation link, then log in.",true);
+};
+$("b-forgot").onclick=async()=>{
+  const email=$("f-email").value.trim();
+  if(!validEmail(email)){msg("Enter a valid email");return}
+  if(needSb())return;msg("Sending…",true);
+  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  if(error)msg(error.message);else msg("If this email has an account, a reset link is on its way.",true);
+};
+$("b-reset").onclick=async()=>{
+  const p=$("r-pass").value;
+  if(p.length<8){msg("Password must be at least 8 characters");return}
+  if(needSb())return;
+  const {error}=await sb.auth.updateUser({password:p});
+  if(error)msg(error.message);else{msg("Password updated.",true);setTimeout(()=>view("in"),800)}
+};
+$("b-out").onclick=async()=>{if(sb)await sb.auth.signOut();view("login")};
+
+if(sb){
+  sb.auth.onAuthStateChange((ev,session)=>{
+    if(ev==="PASSWORD_RECOVERY")view("reset");
+    else if(session){$("who").textContent="Signed in as "+session.user.email;view("in")}
+    else if(ev==="SIGNED_OUT")view("login");
+  });
+  sb.auth.getSession().then(({data})=>{if(data.session){$("who").textContent="Signed in as "+data.session.user.email;view("in")}});
+}
+
+/* flying amounts */
+const amounts=["+₹5,000","−₹120","₹1,24,500","+₹850","−₹2,499","₹10,000","+₹25,000","−₹349","₹74,400","+₹1,200","−₹60","₹6,909"];
+const sky=$("sky");
+for(let i=0;i<22;i++){
+  const a=amounts[i%amounts.length],e=document.createElement("div");
+  const kind=a[0]==="+"?"in":a[0]==="−"?"out":"coin";
+  e.className="fly "+kind;e.textContent=(kind==="coin"?"🪙 ":"")+a;
+  e.style.left=(Math.random()*90)+"%";
+  e.style.fontSize=(14+Math.random()*16)+"px";
+  e.style.animationDuration=(9+Math.random()*9)+"s";
+  e.style.animationDelay=(-Math.random()*16)+"s";
+  e.style.setProperty("--r",(Math.random()*30-15)+"deg");
+  sky.appendChild(e);
+}
+</script>
+</body>
+</html>
